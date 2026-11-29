@@ -82,7 +82,7 @@ permissions:
 
 concurrency:
   group: bootanim-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   prepare:
