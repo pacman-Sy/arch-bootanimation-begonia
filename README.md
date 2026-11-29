@@ -1,5 +1,7 @@
 # Arch Boot Animation — begonia (1080×2340)
 
+[![Build boot animation](https://github.com/pacman-Sy/arch-bootanimation-begonia/actions/workflows/build.yml/badge.svg)](https://github.com/pacman-Sy/arch-bootanimation-begonia/actions/workflows/build.yml)
+
 Magisk / KernelSU / APatch module that replaces the boot animation with a sharp
 redraw of the Arch Linux logo clip (`lv_0_20261129115101.mp4`).
 
