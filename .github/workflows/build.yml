@@ -127,6 +127,8 @@ jobs:
         run: python3 tools/workflow_config.py
 
       - name: Summary
+        env:
+          MATRIX: ${{ steps.config.outputs.matrix }}
         run: |
           {
             echo "### Build plan"
@@ -138,7 +140,7 @@ jobs:
             echo "- GitHub release: **${{ steps.config.outputs.create_release }}**"
             echo
             echo '```json'
-            echo '${{ steps.config.outputs.matrix }}' | python3 -m json.tool
+            printf '%s' "$MATRIX" | python3 -m json.tool
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -232,7 +234,9 @@ jobs:
           GOFILE_FOLDER: ${{ secrets.GOFILE_FOLDER }}
         run: |
           args=()
-          [ -n "$GOFILE_FOLDER" ] && args+=(--folder "$GOFILE_FOLDER")
+          if [ -n "$GOFILE_FOLDER" ]; then
+            args+=(--folder "$GOFILE_FOLDER")
+          fi
           python3 tools/gofile_upload.py dist/*.zip --summary "${args[@]}"
 
       - name: Publish GitHub release
