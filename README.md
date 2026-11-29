@@ -34,6 +34,9 @@ the background for half of the loop and then wipes back in white.
 | `frames-black/`, `frames-cyan/` | Frames for the other variants |
 | `tools/make_frames.py` | Rebuilds frames from the source video (`--accent HEX`) |
 | `tools/build_module.py` | Renders frames + packages one variant zip |
+| `tools/build_all.py` | Builds several variants from one spec string |
+| `tools/gofile_upload.py` | Uploads the built zips to Gofile |
+| `.github/workflows/build.yml` | Fully configurable CI builder (build → Gofile → release) |
 | `build.sh` | Rebuilds the red variant end-to-end |
 
 ## Install
@@ -76,6 +79,54 @@ keeping the exact shape, position, timing and wipe.
   1-second cycle before exiting (`c`).
 - If a MIUI theme applies its own boot animation, switch back to the default
   theme so `/system/product/media/bootanimation.zip` is used.
+
+## Custom builds with GitHub Actions
+
+`.github/workflows/build.yml` is a fully configurable builder. Run it from
+**Actions → Build boot animation → Run workflow**; nothing is hardcoded.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `variants` | `red=FE6B5F,black=000000,cyan=04CECE` | `slug=HEX` or `slug=HEX:Custom Name`, comma separated. Add as many as you want. |
+| `version` | `v1.2` | `module.prop` version |
+| `version_code` | `3` | `module.prop` versionCode (increase it to upgrade in place) |
+| `width` / `height` | `1080` / `2340` | Frame size (portrait) |
+| `fps` | `60` | Frame rate |
+| `module_id` | `arch_bootanim_begonia` | Keep it stable so installs replace each other |
+| `name_prefix` | `Arch Boot Animation` | Variant name becomes `<prefix> - <Slug>` |
+| `author` | `lol` | `module.prop` author |
+| `source` | `lv_0_20261129115101.mp4` | Source clip in the repo |
+| `upload_gofile` | `true` | Upload the zips to Gofile and print links |
+| `create_release` | `false` | Create/update a GitHub release with the zips |
+| `release_tag` | version | Release tag |
+
+Pushing a `v*` tag builds the defaults, uploads to Gofile and publishes a
+release. Every job prints the plan and the Gofile links to the run summary.
+
+### Gofile setup
+
+`upload_gofile` works without credentials, but anonymous uploads can expire.
+For uploads that stay in your account:
+
+1. Gofile → *My Profile* → *API token*.
+2. Repo → **Settings → Secrets and variables → Actions** → new secret
+   `GOFILE_TOKEN`.
+3. Optional: `GOFILE_FOLDER` with a Gofile folder id to group the builds.
+
+## Local builds
+
+```sh
+# one variant
+python3 tools/build_module.py --slug cyan --accent 04CECE \
+    --name "Arch Boot Animation - Cyan" --version v1.3 --code 4
+
+# several at once: slug=HEX[:Name], comma separated
+python3 tools/build_all.py "lime=A3E635:Arch Lime,sunset=FF7A18" \
+    --version v1.3 --code 4 --outdir dist
+
+# upload what you built
+python3 tools/gofile_upload.py "dist/*.zip" --token "$GOFILE_TOKEN"
+```
 
 ## Rebuild
 

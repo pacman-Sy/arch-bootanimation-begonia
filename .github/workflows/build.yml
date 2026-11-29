@@ -1,0 +1,252 @@
+name: Build boot animation
+
+# Manual builds: Actions -> Build boot animation -> Run workflow.
+# Every field below is optional; empty fields fall back to the defaults in
+# tools/workflow_config.py. Pushing a v* tag builds the defaults, uploads to
+# Gofile and publishes a GitHub release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: "Variants as slug=HEX[:Name], comma separated"
+        required: false
+        default: "red=FE6B5F,black=000000,cyan=04CECE"
+        type: string
+      version:
+        description: "Module version, e.g. v1.3"
+        required: false
+        default: "v1.2"
+        type: string
+      version_code:
+        description: "Module versionCode (integer, must increase)"
+        required: false
+        default: "3"
+        type: string
+      width:
+        description: "Frame width (portrait)"
+        required: false
+        default: "1080"
+        type: string
+      height:
+        description: "Frame height (portrait)"
+        required: false
+        default: "2340"
+        type: string
+      fps:
+        description: "Frame rate"
+        required: false
+        default: "60"
+        type: string
+      module_id:
+        description: "Module id (keep it stable to upgrade in place)"
+        required: false
+        default: "arch_bootanim_begonia"
+        type: string
+      name_prefix:
+        description: "Module name prefix; variant names become '<prefix> - <Slug>'"
+        required: false
+        default: "Arch Boot Animation"
+        type: string
+      author:
+        description: "Module author"
+        required: false
+        default: "lol"
+        type: string
+      source:
+        description: "Source clip path in the repo"
+        required: false
+        default: "lv_0_20261129115101.mp4"
+        type: string
+      upload_gofile:
+        description: "Upload the built zips to Gofile"
+        required: false
+        default: true
+        type: boolean
+      create_release:
+        description: "Create or update a GitHub release with the zips"
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: "Release tag (defaults to the version)"
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bootanim-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    name: Configure
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.config.outputs.matrix }}
+      variant_count: ${{ steps.config.outputs.variant_count }}
+      version: ${{ steps.config.outputs.version }}
+      version_code: ${{ steps.config.outputs.version_code }}
+      width: ${{ steps.config.outputs.width }}
+      height: ${{ steps.config.outputs.height }}
+      fps: ${{ steps.config.outputs.fps }}
+      module_id: ${{ steps.config.outputs.module_id }}
+      author: ${{ steps.config.outputs.author }}
+      source: ${{ steps.config.outputs.source }}
+      upload_gofile: ${{ steps.config.outputs.upload_gofile }}
+      create_release: ${{ steps.config.outputs.create_release }}
+      release_tag: ${{ steps.config.outputs.release_tag }}
+      is_tag: ${{ steps.config.outputs.is_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve inputs
+        id: config
+        env:
+          VARIANTS: ${{ inputs.variants }}
+          VERSION: ${{ inputs.version }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          WIDTH: ${{ inputs.width }}
+          HEIGHT: ${{ inputs.height }}
+          FPS: ${{ inputs.fps }}
+          MODULE_ID: ${{ inputs.module_id }}
+          NAME_PREFIX: ${{ inputs.name_prefix }}
+          AUTHOR: ${{ inputs.author }}
+          SOURCE: ${{ inputs.source }}
+          UPLOAD_GOFILE: ${{ inputs.upload_gofile }}
+          CREATE_RELEASE: ${{ inputs.create_release }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: python3 tools/workflow_config.py
+
+      - name: Summary
+        run: |
+          {
+            echo "### Build plan"
+            echo
+            echo "- Variants: **${{ steps.config.outputs.variant_count }}**"
+            echo "- Resolution: **${{ steps.config.outputs.width }}x${{ steps.config.outputs.height }} @ ${{ steps.config.outputs.fps }}fps**"
+            echo "- Version: **${{ steps.config.outputs.version }}** (code ${{ steps.config.outputs.version_code }})"
+            echo "- Gofile upload: **${{ steps.config.outputs.upload_gofile }}**"
+            echo "- GitHub release: **${{ steps.config.outputs.create_release }}**"
+            echo
+            echo '```json'
+            echo '${{ steps.config.outputs.matrix }}' | python3 -m json.tool
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build ${{ matrix.slug }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          command -v ffmpeg >/dev/null || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          }
+          python3 -m pip install --quiet --disable-pip-version-check numpy pillow
+
+      - name: Render + package
+        env:
+          SLUG: ${{ matrix.slug }}
+          ACCENT: ${{ matrix.accent }}
+          NAME: ${{ matrix.name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+          WIDTH: ${{ needs.prepare.outputs.width }}
+          HEIGHT: ${{ needs.prepare.outputs.height }}
+          FPS: ${{ needs.prepare.outputs.fps }}
+          MODULE_ID: ${{ needs.prepare.outputs.module_id }}
+          AUTHOR: ${{ needs.prepare.outputs.author }}
+          SOURCE: ${{ needs.prepare.outputs.source }}
+        run: |
+          python3 tools/build_module.py \
+            --source "$SOURCE" \
+            --slug "$SLUG" \
+            --accent "$ACCENT" \
+            --name "$NAME" \
+            --id "$MODULE_ID" \
+            --author "$AUTHOR" \
+            --version "$VERSION" \
+            --code "$VERSION_CODE" \
+            --width "$WIDTH" --height "$HEIGHT" --fps "$FPS" \
+            --outdir dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: module-${{ matrix.slug }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [prepare, build]
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: module-*
+          path: dist
+          merge-multiple: true
+
+      - name: List builds
+        run: |
+          ls -lh dist
+          {
+            echo "### Built modules"
+            echo
+            echo "| File | Size |"
+            echo "| --- | --- |"
+            for f in dist/*.zip; do
+              echo "| \`$(basename "$f")\` | $(du -h "$f" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload to Gofile
+        if: needs.prepare.outputs.upload_gofile == 'true'
+        env:
+          GOFILE_TOKEN: ${{ secrets.GOFILE_TOKEN }}
+          GOFILE_FOLDER: ${{ secrets.GOFILE_FOLDER }}
+        run: |
+          args=()
+          [ -n "$GOFILE_FOLDER" ] && args+=(--folder "$GOFILE_FOLDER")
+          python3 tools/gofile_upload.py dist/*.zip --summary "${args[@]}"
+
+      - name: Publish GitHub release
+        if: needs.prepare.outputs.create_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.release_tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          notes="Boot animation modules for the Redmi Note 8 Pro (begonia), \
+          ${{ needs.prepare.outputs.width }}x${{ needs.prepare.outputs.height }} \
+          @ ${{ needs.prepare.outputs.fps }}fps. Install one with Magisk, KernelSU or APatch."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip --clobber
+          else
+            gh release create "$TAG" dist/*.zip --title "$VERSION" --notes "$notes"
+          fi
